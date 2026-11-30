@@ -263,6 +263,22 @@ When building or auditing applications alongside **Web Security Scanner v2.0** (
 * **Never Pass User Input to `unserialize()` in Membership & Auth Handlers:** In WordPress environments, plugins, and custom themes (specifically Ultimate Member `<= 2.14.1`), unauthenticated attackers can supply crafted serialized strings through request parameters, headers, or cookies. When passed to PHP `unserialize()`, vulnerable magic methods (`__destruct`, `__wakeup`, `__toString`) trigger arbitrary object injection, full Account Takeover (ATO), and Remote Code Execution (RCE).
 * **Enforce Patched Plugins & Safe JSON Storage:** Immediately upgrade **`ultimate-member >= 2.14.2`** (`CVE-2026-134481`). For all custom plugin code and WordPress metadata storage, replace `serialize()` / `unserialize()` with `json_encode()` and `json_decode()`, or strictly enforce `unserialize($data, ['allowed_classes' => false])`.
 
+### 30. AI Agent, MCP Bridge & Auxiliary Proxy Loopback Isolation (`usestrix/strix aa66dc2`, `CVE-2026-59726` / `ruflo` / `AI-SEC-011` / `SCA-ADV-031`)
+* **Bind MCP Bridges & Fallback Proxies Strictly to Loopback (`127.0.0.1` / `::1`):** Never bind Model Context Protocol (MCP) bridges, `ruflo` gateways, or auxiliary `ncat` fallback proxies to `0.0.0.0` or publish unauthenticated SSE/JSON-RPC ports on external interfaces in `docker-compose.yml` (`ports: ["127.0.0.1:3000:3000"]`, NEVER `["3000:3000"]`). Default Docker Compose exposure of `ruflo < 3.16.3` enables unauthenticated Remote Code Execution (`CVE-2026-59726`).
+* **Mandatory Auth & Patched Runtime:** Require **`ruflo >= 3.16.3`** and enforce Bearer token or mTLS authentication whenever an MCP bridge or agent proxy must cross a host boundary.
+
+### 31. Safe Deep Object Merge (`Object.hasOwn()` & `Object.create(null)`) & Bounded Delta Allocation (`CVE-2026-63402` / `i18next`, `CVE-2026-63476` / `isomorphic-git` / `SCA-ADV-032`)
+* **Guard Against Inherited Built-Ins in Recursive Object Merges (`CVE-2026-63402`):** Blocking `__proto__` alone is insufficient when recursively copying or merging objects (`deepExtend` / `deepMerge`). Always verify **`Object.hasOwn(src, key)`** before reading or recursing into keys, reject `__proto__`, `constructor`, and `prototype`, prefer `Object.create(null)` for dictionary maps, and keep **`i18next >= 26.3.4`**.
+* **Cap Attacker-Controlled Buffer / Delta Allocations (`CVE-2026-63476`):** Never allocate buffers directly from untrusted header/delta target sizes (`Buffer.alloc(untrustedSize)`); enforce explicit maximum allocation caps and upgrade **`isomorphic-git >= 1.38.6`** to prevent OOM Denial of Service.
+
+### 32. Strict Authentication Token Type & Schema Validation — Empty-Object `{}` Bypass Prevention (`CVE-2026-133469` / `xo-server` / `SCA-ADV-033`)
+* **Never Rely on Loose Truthy Checks for Auth Tokens:** In JavaScript/TypeScript, an empty JSON object (`{}`) or array (`[]`) evaluates as truthy (`Boolean({}) === true`). Auth middleware written with `if (req.body.token)` can be bypassed by sending `{"token": {}}` (`xo-server` `CVE-2026-133469`).
+* **Enforce Strict Runtime String Types:** Always validate authentication tokens with explicit type and minimum length checks (`typeof token === "string" && token.length >= MIN_LEN`) or a strict schema validator (`zod` `z.string().min(16)` / `valibot`) before performing any lookup or session verification.
+
+### 33. Live Edit-Preview & Comment Rendering XSS Sanitization (`CVE-2026-64670` / `@waline/client` / `SCA-ADV-034`)
+* **Sanitize Live Previews Identically to Persisted Views:** Stored XSS frequently slips through **"edit preview"** or live Markdown preview panes that bypass the sanitizer used on final rendered views (`@waline/client` `CVE-2026-64670`).
+* **Zero Unsanitized Preview DOM Sinks:** Pass every preview output (`commentPreview`, `editPreview`, `markdownPreview`) through **`DOMPurify.sanitize()`** or native **`element.setHTML()`** before writing to the DOM; never assign raw preview strings to `innerHTML`, `v-html`, or `dangerouslySetInnerHTML`.
+
 ---
 
 ## 📚 Deep Modular References
@@ -318,7 +334,7 @@ For specialized domains, detailed architectural guidance, and copy-pasteable def
 | **Language Deep Rules** | Go, Rust (`unsafe`), PHP (`include`/`require` LFI), Java (Spring SpEL), C#, TypeScript/JS taint, Python AST taint. |
 | **PHP & Node.js Bulletins**| 21 PHP Advisories (`php2shell` CVE-2026-109618/109619/115560) + 10 Node.js Oct 2026 Advisories (CVE-2026-111497 Brotli RCE) + WordPress Ultimate Member (`CVE-2026-134481` CVSS 9.8 PHP Object Injection). |
 | **Frameworks (Next.js / Laravel / SAML)** | Next.js Image Optimizer SSRF (`NEXT-001`), Server Action Mass Assignment (`NEXT-002`), Laravel `$guarded = []` (`LARAVEL-001`), Blade unescaped output (`LARAVEL-002`), SAML signature bypass (`FW-003`), ViewState MAC (`FW-002`). |
-| **AI, LLM, RAG & MCP Security** | RAG multi-tenant vector isolation (`AI-SEC-006`), Indirect Prompt Injection in system prompts (`AI-SEC-007`), Bounded agent loops (`AI-SEC-008`), MCP tool shell/eval injection (`AI-SEC-009`), LLM Markdown DOM XSS (`AI-SEC-010`). |
+| **AI, LLM, RAG & MCP Security** | RAG multi-tenant vector isolation (`AI-SEC-006`), Indirect Prompt Injection in system prompts (`AI-SEC-007`), Bounded agent loops (`AI-SEC-008`), MCP tool shell/eval injection (`AI-SEC-009`), LLM Markdown DOM XSS (`AI-SEC-010`), MCP bridge & ncat proxy loopback isolation (`AI-SEC-011` / `CVE-2026-59726`). |
 | **Cloud IAM & IaC Security** | AWS S3 public bucket ACL (`CLOUD-001`), EC2 IMDSv1 mandatory upgrade (`CLOUD-002`), Wildcard IAM policy (`CLOUD-003`), GitHub Actions OIDC wildcard trust (`CLOUD-004`), Insecure gRPC channel/reflection (`CLOUD-005`). |
 | **Weak Crypto & Timing Attacks** | Predictable PRNG in security token generation (`CRYPTO-006`), Non-constant-time signature/token comparison (`CRYPTO-007`). |
 | **Offline HAR & Triage Engine** | Passive HTTP Archive auditing (`har_analyzer.py`), 7-Question Validation Gate & compound risk chains (`ai_orchestrator.py`), Bugcrowd VRT & Executive reporting (`report_exporter.py`), Defensive MCP Server (`mcp_server.py`). |
