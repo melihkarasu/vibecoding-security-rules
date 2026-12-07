@@ -209,8 +209,8 @@ When building or auditing applications alongside **Web Security Scanner v2.0** (
 * **Audit `<script src>` & Bundled Vendor JS Even Without `package.json`:** Many PHP, Django, Classic ASP/.NET, and static HTML projects load JavaScript directly via `<script src="...">` CDN tags or static `/js/` files without a `package.json`. AI agents MUST verify both `<script src>` URLs and JS file header banners (`/*! jQuery v... */`) against the official **Retire.js (`jsrepository-v4.json`)** and **GitHub Advisory Database (`ecosystem=npm`)** baselines:
   * **jQuery:** Require `>= 3.5.0` (recommended `>= 3.7.1`). Versions `< 3.5.0` are vulnerable to `jQuery.htmlPrefilter` DOM XSS (`CVE-2020-11022`, `CVE-2020-11023`) and `< 3.4.0` to Prototype Pollution (`CVE-2019-11358`).
   * **jQuery UI:** Require `>= 1.13.2` (blocks `CVE-2021-41182/41183/41184` Datepicker XSS and `CVE-2022-31160` Checkboxradio XSS).
-  * **Bootstrap:** Require `>= 5.3.3` (or `>= 4.6.2` on v4, `>= 3.4.1` on v3) to prevent `data-target` / `data-template` tooltip/popover DOM XSS (`CVE-2018-14040`, `CVE-2019-8331`).
-  * **DOMPurify:** Require `>= 3.1.6` (or `>= 2.5.6` on v2) to prevent mXSS and DOM Clobbering sanitizer bypasses (`CVE-2024-45801`, `CVE-2024-47875`).
+  * **Bootstrap:** Require `>= 5.3.3` (or `>= 4.6.2` on v4, `>= 3.4.1` on v3, and `>= 6.0.0-alpha.2` on v6) to prevent `data-target` / `data-template` tooltip/popover DOM XSS (`CVE-2018-14040`, `CVE-2019-8331`) and Datepicker `data-bs-vcp-options` XSS (`CVE-2026-141416` / `GHSA-hhp5-vh47-5858`).
+  * **DOMPurify:** Require `>= 3.5.0` (or `>= 2.5.6` on v2) to prevent mXSS, DOM Clobbering, and `SAFE_FOR_TEMPLATES` template expression reassembly bypasses (`CVE-2024-45801`, `CVE-2024-47875`, `CVE-2026-140391`, `CVE-2026-144292` / `GHSA-hrxw-jjj6-2g2j`).
   * **Lodash & Underscore:** Require `lodash >= 4.17.21` (`CVE-2021-23337` template RCE, `CVE-2020-8203` Prototype Pollution) and `underscore >= 1.13.6` (`CVE-2021-23358` RCE).
   * **Handlebars:** Require `>= 4.7.8` (`CVE-2021-23369`, `CVE-2021-23383` RCE & Prototype Pollution).
   * **Axios:** Require `>= 1.7.4` (`CVE-2023-45857` XSRF-TOKEN leakage and `CVE-2024-39338` path-relative SSRF).
@@ -279,6 +279,22 @@ When building or auditing applications alongside **Web Security Scanner v2.0** (
 * **Sanitize Live Previews Identically to Persisted Views:** Stored XSS frequently slips through **"edit preview"** or live Markdown preview panes that bypass the sanitizer used on final rendered views (`@waline/client` `CVE-2026-64670`).
 * **Zero Unsanitized Preview DOM Sinks:** Pass every preview output (`commentPreview`, `editPreview`, `markdownPreview`) through **`DOMPurify.sanitize()`** or native **`element.setHTML()`** before writing to the DOM; never assign raw preview strings to `innerHTML`, `v-html`, or `dangerouslySetInnerHTML`.
 
+### 34. Archive Extraction & Tar-Bomb Resource Exhaustion Protection (`CVE-2026-140229` / `SCA-ADV-042` / `CWE-409`)
+* **Never Unpack Archives Without Decompression Ratio & Size Quotas:** In file upload and archive handling endpoints (`tar.extract()`, `tar.x()`), attackers can submit crafted tar/zip archives that expand by thousands of times upon extraction, exhausting server memory and disk space (Tar-Bomb DoS).
+* **Enforce Patched Runtime & Explicit Extraction Limits:** Require **`tar >= 8.0.0`** (`CVE-2026-140229`). Always configure explicit `maxDecompressionRatio` caps, total uncompressed byte limits (`maxBytes`), entry count limits (`maxEntries`), and strict filename sanitization (`filter: (path) => ...`) before extracting user-supplied archives.
+
+### 35. Vue i18n & SSR Translation Injection Defense (`CVE-2026-144408`, `CVE-2026-144406` / `SCA-ADV-041` / `CWE-79`)
+* **Never Pass Translation Outputs Directly to `v-html`:** In Vue.js and Nuxt applications using `vue-i18n`, never render translations via `v-html="$t(...)"` under the assumption that `sanitizeTranslatedHtml` is sufficient. Unclosed HTML attribute values in translation parameters allow sanitizer breakout and Cross-Site Scripting (`CVE-2026-144408`).
+* **Enforce Safe `<i18n-t>` Components & Mandatory `escapeParameter`:** Render translation parameters as plain text (`{{ $t(...) }}`) or structured `<i18n-t>` component slots. Never set `escapeParameter: false` (which causes SSR HTML parsing confusion and tag pollution — `CVE-2026-144406`), and if HTML in translations is strictly unavoidable, sanitize the output explicitly using `DOMPurify.sanitize()` (`>= 3.5.0`) or native `element.setHTML()`.
+
+### 36. WebSocket/Engine.IO Memory Protection & Glob/Minimatch Path Security (`CVE-2026-144303/302/306`, `CVE-2026-144291`, `CVE-2026-141514`)
+* **WebSocket Handshake Early-Data & Memory Bounds (`CVE-2026-144303/302/306`):** In WebSocket and real-time streaming servers (`websocket-driver`, `engine.io`, `socket.io`), require **`websocket-driver >= 0.8.3`** and **`engine.io >= 6.6.13`**. Enforce strict `maxHttpBufferSize` limits and connection quotas; handle early data in the initial TCP handshake packet without crashing, and close terminated client sessions cleanly without retaining lingering memory buffers.
+* **Sanitize Working Directory Paths in Glob Patterns (`CVE-2026-144291`, `CVE-2026-141514`):** When invoking `glob(pattern, { cwd, ignore })` with dynamic working directory paths, curly brace characters (`{}`) in `cwd` can cause ignore rules to be silently bypassed. Require **`glob >= 14.0.6`** and **`minimatch >= 11.0.10`**; sanitize or escape curly braces in path strings before passing them to file-matching utilities.
+
+### 37. Multi-Provider Non-Strict Tool Schemas & Scoped Test Resource Lifecycle (`usestrix/strix a515620`, `vxcontrol/pentagi bfe9bf1`)
+* **Flexible Non-Strict Tool Schemas for Cross-Model Compatibility (`usestrix/strix a515620`):** When defining AI tool calling / function calling schemas intended to run across multiple model providers (Azure OpenAI, local/Ollama, Anthropic, Gemini), avoid provider-incompatible `strict: true` constraints on schema parameters. Define schemas non-strictly at the provider transport boundary and enforce deterministic argument validation in application code (`validate_tool_args_runtime`).
+* **Scoped Test Resource Tracking & Isolated Cleanup (`vxcontrol/pentagi bfe9bf1`):** In autonomous security auditing, pentesting, and sandbox test runners, track all test-created artifacts (temporary files, probe endpoints, test user accounts) within an isolated scope per execution. Upon test completion or failure, execute a scoped cleanup that resets **ONLY what the test created**, preserving all pre-existing system state and configuration.
+
 ---
 
 ## 📚 Deep Modular References
@@ -344,7 +360,8 @@ For specialized domains, detailed architectural guidance, and copy-pasteable def
 | **Sandbox & Docker Daemon Security (`strix_engine.py`)** | Host `/var/run/docker.sock` exposure vs. isolated TLS `docker:dind` (`DOCKER_TLS_VERIFY=1`), non-root container execution. |
 | **Local API & Loopback Hardening (`server.py`)** | Per-boot `X-WSS-Token` (`hmac.compare_digest`), DNS rebinding `Host`/`Origin` validation, `Sec-Fetch-Site: cross-site` blocking. |
 | **LLM & Log Secret Redaction (`redaction.py`)** | Automatic masking of API keys, PEM private keys, JWTs, and high-entropy secrets before LLM prompts or SQLite scan history persistence. |
-| **Frontend & CDN JS CVEs (`js_cve_scanner.py`)** | `JS-CVE-001` Retire.js + GHSA npm checks on `<script src>` & `.js` banners (jQuery, Bootstrap, DOMPurify, Lodash, Handlebars, Axios, Moment.js, Chart.js, Marked). |
+| **Frontend & CDN JS CVEs (`js_cve_scanner.py`)** | `JS-CVE-001` Retire.js + GHSA npm checks on `<script src>` & `.js` banners (jQuery, Bootstrap, DOMPurify >= 3.5.0, Lodash, Handlebars, Axios, Moment.js, Chart.js, Marked, i18next, @waline/client). |
+| **Archive, WebSocket & Engine.IO Security** | Tar-bomb decompression caps (`CVE-2026-140229` / `SCA-ADV-042`), WebSocket handshake early data & close buffer leaks (`CVE-2026-144303/302`), Engine.io memory DoS (`CVE-2026-144306` / `SCA-ADV-038`), Glob/Minimatch `{}` ignore bypass (`CVE-2026-144291/141514` / `SCA-ADV-043`), Vue i18n attribute XSS & SSR parse pollution (`CVE-2026-144408/406` / `SCA-ADV-041`), Scoped test resource tracking & factory reset (`pentagi bfe9bf1`). |
 </details>
 
 ---
